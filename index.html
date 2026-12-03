@@ -843,6 +843,45 @@ html { height: 100%; }
   </div>
 </div>
 
+<!-- EDIT USER MODAL -->
+<div id="edit-user-backdrop" hidden style="position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">✏️ עריכת משתמש</span>
+      <button class="modal-close" onclick="closeEditUser()">✕</button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:16px">
+      <div class="form-group">
+        <label class="form-label">שם מלא</label>
+        <input id="eu-name" type="text" class="form-control" placeholder="שם מלא">
+      </div>
+      <div class="form-group">
+        <label class="form-label">אימייל</label>
+        <input id="eu-email" type="email" class="form-control" placeholder="email@example.com">
+      </div>
+      <div class="form-group">
+        <label class="form-label">תפקיד</label>
+        <select id="eu-role" class="form-select">
+          <option value="staff">משרד</option>
+          <option value="admin">מנהל</option>
+        </select>
+      </div>
+      <label style="display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer">
+        <input type="checkbox" id="eu-active" style="width:16px;height:16px">
+        <span>משתמש פעיל</span>
+      </label>
+      <div id="eu-error" style="color:var(--danger);font-size:13px;display:none"></div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between">
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" onclick="saveEditUser()">💾 שמור שינויים</button>
+        <button class="btn btn-outline" onclick="closeEditUser()">ביטול</button>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="sendPasswordResetForUser()" style="font-size:12px">🔑 שלח איפוס סיסמה</button>
+    </div>
+  </div>
+</div>
+
 <!-- TOAST -->
 <div id="toast" hidden></div>
 
@@ -864,6 +903,7 @@ const S = {
   searchQ: '',
   editingTaskId: null,
   editingRecurrenceId: null,
+  editingUserId: null,
   employeeFilter: '',
   currentPage: 'home',
   selectedUrgency: 1,
@@ -1488,6 +1528,7 @@ function renderSettings(){
               <input type="checkbox" ${p.is_active?'checked':''} onchange="toggleActive('${p.id}',this.checked)">
               פעיל
             </label>
+            <button class="btn btn-outline btn-sm" onclick="openEditUser('${p.id}')" title="עריכת משתמש" style="padding:5px 10px;font-size:12px">✏️</button>
           </div>
         `).join('')}
       </div>
@@ -1526,6 +1567,59 @@ async function toggleActive(id, active){
   await db.from('profiles').update({is_active:active}).eq('id',id);
   const p=S.profiles.find(x=>x.id===id); if(p) p.is_active=active;
   showToast(active?'משתמש הופעל':'משתמש הושהה');
+}
+
+function openEditUser(id){
+  const p = S.profiles.find(x=>x.id===id);
+  if(!p) return;
+  S.editingUserId = id;
+  $('eu-name').value = p.full_name || '';
+  $('eu-email').value = p.email || '';
+  $('eu-role').value = p.role || 'staff';
+  $('eu-active').checked = !!p.is_active;
+  $('eu-error').style.display = 'none';
+  $('edit-user-backdrop').hidden = false;
+}
+
+function closeEditUser(){
+  $('edit-user-backdrop').hidden = true;
+}
+
+async function saveEditUser(){
+  const name = $('eu-name').value.trim();
+  const email = $('eu-email').value.trim();
+  const role = $('eu-role').value;
+  const active = $('eu-active').checked;
+  const errEl = $('eu-error');
+  errEl.style.display = 'none';
+
+  if(!name){ errEl.textContent='שם מלא הוא שדה חובה'; errEl.style.display='block'; return; }
+
+  const { data:{ session } } = await db.auth.getSession();
+  const token = session?.access_token;
+
+  const res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
+    method: 'POST',
+    headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
+    body: JSON.stringify({ user_id: S.editingUserId, full_name: name, email, role, is_active: active })
+  });
+  const json = await res.json();
+  if(!res.ok){ errEl.textContent = json.error || 'שגיאה בעדכון'; errEl.style.display='block'; return; }
+
+  const p = S.profiles.find(x=>x.id===S.editingUserId);
+  if(p){ p.full_name=name; p.email=email; p.role=role; p.is_active=active; }
+
+  closeEditUser();
+  renderSettings();
+  showToast('✅ משתמש עודכן בהצלחה');
+}
+
+async function sendPasswordResetForUser(){
+  const email = $('eu-email').value.trim();
+  if(!email){ showToast('יש להזין אימייל'); return; }
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.href });
+  if(error) showToast('שגיאה: ' + error.message);
+  else showToast('🔑 קישור איפוס נשלח לאימייל');
 }
 
 // ── TASK ACTIONS ──
