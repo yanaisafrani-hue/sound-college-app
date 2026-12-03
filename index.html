@@ -1622,38 +1622,41 @@ async function saveEditUser(){
   errEl.style.display = 'none';
 
   if(!name){ errEl.textContent='שם מלא הוא שדה חובה'; errEl.style.display='block'; return; }
-
   if(saveBtn) saveBtn.textContent = '⏳ שומר...';
 
   try {
-    const { data:{ session } } = await db.auth.getSession();
-    const token = session?.access_token;
-    if(!token){ throw new Error('לא מחובר — נסה להתחבר מחדש'); }
+    // Update profile fields directly — fast, no edge function needed
+    const profileData = { full_name: name, role, is_active: active };
+    if(email) profileData.email = email;
+    const { error: profErr } = await db.from('profiles').update(profileData).eq('id', S.editingUserId);
+    if(profErr) throw new Error(profErr.message);
 
-    const payload = { user_id: S.editingUserId, full_name: name, role, is_active: active };
-    if(email) payload.email = email;
-    if(password) payload.password = password;
-
-    const ctrl = new AbortController();
-    const tmo = setTimeout(()=>ctrl.abort(), 12000);
-    let res;
-    try {
-      res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
-        method: 'POST',
-        headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
-        body: JSON.stringify(payload),
-        signal: ctrl.signal
-      });
-    } finally { clearTimeout(tmo); }
-    const json = await res.json();
-    if(!res.ok){ throw new Error(json.error || `שגיאת שרת ${res.status}`); }
+    // Edge function only for password change
+    if(password){
+      if(password.length < 6) throw new Error('סיסמה חייבת להיות לפחות 6 תווים');
+      const { data:{ session } } = await db.auth.getSession();
+      const token = session?.access_token;
+      const ctrl = new AbortController();
+      const tmo = setTimeout(()=>ctrl.abort(), 10000);
+      let res;
+      try {
+        res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
+          method: 'POST',
+          headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
+          body: JSON.stringify({ user_id: S.editingUserId, password }),
+          signal: ctrl.signal
+        });
+      } finally { clearTimeout(tmo); }
+      const json = await res.json();
+      if(!res.ok) throw new Error(json.error || `שגיאת שרת ${res.status}`);
+    }
 
     closeEditUser();
     await loadProfiles();
     renderSettings();
     showToast('✅ משתמש עודכן בהצלחה');
   } catch(e) {
-    errEl.textContent = e.message || 'שגיאה לא ידועה';
+    errEl.textContent = e.name==='AbortError' ? 'פסק הזמן — נסה שוב' : (e.message||'שגיאה לא ידועה');
     errEl.style.display = 'block';
   } finally {
     if(saveBtn) saveBtn.textContent = '💾 שמור שינויים';
