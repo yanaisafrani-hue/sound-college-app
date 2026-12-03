@@ -879,22 +879,20 @@ html { height: 100%; }
       </div>
       <div id="eu-error" style="color:var(--danger);font-size:13px;display:none"></div>
     </div>
-    <div id="eu-confirm-delete" hidden style="background:var(--danger);color:#fff;padding:12px 16px;border-radius:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px">
-      <span>האם למחוק את המשתמש לצמיתות?</span>
-      <div style="display:flex;gap:8px">
-        <button onclick="confirmDeleteUser()" style="background:#fff;color:var(--danger);border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:700">מחק</button>
-        <button onclick="$('eu-confirm-delete').hidden=true" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">ביטול</button>
-      </div>
-    </div>
-    <div class="modal-footer" style="justify-content:space-between">
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" onclick="saveEditUser()">💾 שמור שינויים</button>
+    <div class="modal-footer" style="flex-direction:column;gap:10px">
+      <div style="display:flex;gap:8px;width:100%">
+        <button class="btn btn-primary" onclick="saveEditUser()" style="flex:1" id="eu-save-btn">💾 שמור שינויים</button>
+        <button class="btn btn-outline btn-sm" onclick="sendPasswordResetForUser()">🔑 איפוס סיסמה</button>
         <button class="btn btn-outline" onclick="closeEditUser()">ביטול</button>
       </div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-outline btn-sm" onclick="sendPasswordResetForUser()" style="font-size:12px">🔑 איפוס סיסמה</button>
-        <button class="btn btn-sm" onclick="$('eu-confirm-delete').hidden=false" style="font-size:12px;background:var(--danger);color:#fff;border:none;padding:5px 10px;border-radius:6px;cursor:pointer">🗑 מחק</button>
+      <div id="eu-confirm-delete" hidden style="background:var(--danger);color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box">
+        <span>למחוק את המשתמש לצמיתות?</span>
+        <div style="display:flex;gap:8px">
+          <button onclick="confirmDeleteUser()" style="background:#fff;color:var(--danger);border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:700">מחק</button>
+          <button onclick="$('eu-confirm-delete').hidden=true" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">ביטול</button>
+        </div>
       </div>
+      <button onclick="$('eu-confirm-delete').hidden=false" style="background:none;border:none;color:var(--danger);font-size:12px;cursor:pointer;text-decoration:underline;align-self:flex-start;padding:0">🗑 מחק משתמש</button>
     </div>
   </div>
 </div>
@@ -1620,7 +1618,7 @@ async function saveEditUser(){
   const role = $('eu-role').value;
   const active = $('eu-active').checked;
   const errEl = $('eu-error');
-  const saveBtn = document.querySelector('#edit-user-backdrop .btn-primary');
+  const saveBtn = $('eu-save-btn');
   errEl.style.display = 'none';
 
   if(!name){ errEl.textContent='שם מלא הוא שדה חובה'; errEl.style.display='block'; return; }
@@ -1636,11 +1634,17 @@ async function saveEditUser(){
     if(email) payload.email = email;
     if(password) payload.password = password;
 
-    const res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
-      method: 'POST',
-      headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
-      body: JSON.stringify(payload)
-    });
+    const ctrl = new AbortController();
+    const tmo = setTimeout(()=>ctrl.abort(), 12000);
+    let res;
+    try {
+      res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
+        method: 'POST',
+        headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+    } finally { clearTimeout(tmo); }
     const json = await res.json();
     if(!res.ok){ throw new Error(json.error || `שגיאת שרת ${res.status}`); }
 
