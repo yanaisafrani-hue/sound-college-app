@@ -793,6 +793,9 @@ html { height: 100%; }
           <button class="filter-chip" data-filter="u3" onclick="setFilter('u3',this)">🟠 גבוה</button>
           <button class="filter-chip" data-filter="u2" onclick="setFilter('u2',this)">🟡 בינוני</button>
           <button class="filter-chip" data-filter="mine" onclick="setFilter('mine',this)">שלי</button>
+          <select id="filter-employee" class="form-select" style="height:32px;padding:0 10px;font-size:13px;min-width:130px;border-radius:20px" onchange="setEmployeeFilter(this.value)">
+            <option value="">👤 כל העובדים</option>
+          </select>
         </div>
         <div id="tasks-table-wrap"></div>
         <div id="recurrences-wrap" hidden></div>
@@ -861,6 +864,7 @@ const S = {
   searchQ: '',
   editingTaskId: null,
   editingRecurrenceId: null,
+  employeeFilter: '',
   currentPage: 'home',
   selectedUrgency: 1,
   selectedTaskType: 'regular',
@@ -1258,8 +1262,18 @@ function renderHome(){
 
 // ── TASKS PAGE ──
 function renderTasks(){
+  // Populate employee dropdown
+  const empSel = $('filter-employee');
+  if(empSel && S.profiles.length){
+    const cur = empSel.value;
+    empSel.innerHTML = `<option value="">👤 כל העובדים</option>` +
+      S.profiles.map(p=>`<option value="${p.id}" ${cur===p.id?'selected':''}>${p.full_name}</option>`).join('');
+  }
+
   let list = [...S.tasks];
   if(S.searchQ) list = list.filter(t=>t.title.includes(S.searchQ)||t.description?.includes(S.searchQ));
+  // Employee filter (independent of status/urgency filters)
+  if(S.employeeFilter) list = list.filter(t=>t.assigned_to===S.employeeFilter);
   if(S.taskFilter==='mine') list = list.filter(t=>t.assigned_to===S.user.id);
   else if(S.taskFilter==='open') list = list.filter(t=>t.status==='open');
   else if(S.taskFilter==='in_progress') list = list.filter(t=>t.status==='in_progress');
@@ -1313,6 +1327,11 @@ function renderTasks(){
         </div>`;
       }).join('')}
     </div>`;
+}
+
+function setEmployeeFilter(uid){
+  S.employeeFilter = uid;
+  renderTasks();
 }
 
 function setFilter(f, el){
