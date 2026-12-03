@@ -1620,29 +1620,40 @@ async function saveEditUser(){
   const role = $('eu-role').value;
   const active = $('eu-active').checked;
   const errEl = $('eu-error');
+  const saveBtn = document.querySelector('#edit-user-backdrop .btn-primary');
   errEl.style.display = 'none';
 
   if(!name){ errEl.textContent='שם מלא הוא שדה חובה'; errEl.style.display='block'; return; }
 
-  const { data:{ session } } = await db.auth.getSession();
-  const token = session?.access_token;
+  if(saveBtn) saveBtn.textContent = '⏳ שומר...';
 
-  const payload = { user_id: S.editingUserId, full_name: name, role, is_active: active };
-  if(email) payload.email = email;
-  if(password) payload.password = password;
+  try {
+    const { data:{ session } } = await db.auth.getSession();
+    const token = session?.access_token;
+    if(!token){ throw new Error('לא מחובר — נסה להתחבר מחדש'); }
 
-  const res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
-    body: JSON.stringify(payload)
-  });
-  const json = await res.json();
-  if(!res.ok){ errEl.textContent = json.error || 'שגיאה בעדכון'; errEl.style.display='block'; return; }
+    const payload = { user_id: S.editingUserId, full_name: name, role, is_active: active };
+    if(email) payload.email = email;
+    if(password) payload.password = password;
 
-  closeEditUser();
-  await loadProfiles();
-  renderSettings();
-  showToast('✅ משתמש עודכן בהצלחה');
+    const res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if(!res.ok){ throw new Error(json.error || `שגיאת שרת ${res.status}`); }
+
+    closeEditUser();
+    await loadProfiles();
+    renderSettings();
+    showToast('✅ משתמש עודכן בהצלחה');
+  } catch(e) {
+    errEl.textContent = e.message || 'שגיאה לא ידועה';
+    errEl.style.display = 'block';
+  } finally {
+    if(saveBtn) saveBtn.textContent = '💾 שמור שינויים';
+  }
 }
 
 async function confirmDeleteUser(){
