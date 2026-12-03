@@ -870,6 +870,13 @@ html { height: 100%; }
         <input type="checkbox" id="eu-active" style="width:16px;height:16px">
         <span>משתמש פעיל</span>
       </label>
+      <div class="form-group">
+        <label class="form-label">סיסמה חדשה <span style="color:var(--fg3);font-weight:400">(השאר ריק לשמור קיימת)</span></label>
+        <div style="position:relative">
+          <input id="eu-password" type="password" class="form-control" placeholder="לפחות 6 תווים" style="padding-left: 44px">
+          <button type="button" onclick="toggleEuPassVis()" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--fg3);font-size:16px" id="eu-pass-eye">👁</button>
+        </div>
+      </div>
       <div id="eu-error" style="color:var(--danger);font-size:13px;display:none"></div>
     </div>
     <div class="modal-footer" style="justify-content:space-between">
@@ -1569,6 +1576,13 @@ async function toggleActive(id, active){
   showToast(active?'משתמש הופעל':'משתמש הושהה');
 }
 
+function toggleEuPassVis(){
+  const inp = $('eu-password');
+  const eye = $('eu-pass-eye');
+  if(inp.type === 'password'){ inp.type='text'; eye.textContent='🙈'; }
+  else { inp.type='password'; eye.textContent='👁'; }
+}
+
 function openEditUser(id){
   const p = S.profiles.find(x=>x.id===id);
   if(!p) return;
@@ -1577,6 +1591,9 @@ function openEditUser(id){
   $('eu-email').value = p.email || '';
   $('eu-role').value = p.role || 'staff';
   $('eu-active').checked = !!p.is_active;
+  $('eu-password').value = '';
+  $('eu-password').type = 'password';
+  $('eu-pass-eye').textContent = '👁';
   $('eu-error').style.display = 'none';
   $('edit-user-backdrop').hidden = false;
 }
@@ -1601,7 +1618,7 @@ async function saveEditUser(){
   const res = await fetch(`${SUPA_URL}/functions/v1/update-user`, {
     method: 'POST',
     headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, 'apikey': SUPA_KEY },
-    body: JSON.stringify({ user_id: S.editingUserId, full_name: name, email, role, is_active: active })
+    body: JSON.stringify({ user_id: S.editingUserId, full_name: name, email, role, is_active: active, password: $('eu-password').value || undefined })
   });
   const json = await res.json();
   if(!res.ok){ errEl.textContent = json.error || 'שגיאה בעדכון'; errEl.style.display='block'; return; }
