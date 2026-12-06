@@ -1966,13 +1966,14 @@ async function saveTask(){
     // Reload tasks to get the new row with server-generated ID
     await loadTasks();
     const newTask = S.tasks.find(t => t.title === title && t.created_by === S.user.id);
-    // Notify assignee
+    // Notify assignee (failure here must not block task creation)
     if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
-      await db.from('notifications').insert({
+      const name = S.profile?.full_name || '';
+      db.from('notifications').insert({
         user_id: data.assigned_to, type:'task_assigned',
-        message:`${S.profile.full_name} הקצה לך משימה: "${title}"`,
+        message:`${name} הקצה לך משימה: "${title}"`,
         ref_id: newTask.id
-      });
+      }).catch(()=>{});
     }
     showToast('משימה נוצרה');
   }
