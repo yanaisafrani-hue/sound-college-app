@@ -1877,19 +1877,23 @@ async function saveTask(){
   } else {
     data.created_by = S.user.id;
     data.last_escalated_at = new Date().toISOString();
-    const { data: newTask, error } = await db.from('tasks').insert(data).select().single();
-    if(!error){
-      S.tasks.unshift(newTask);
-      // Notify assignee
-      if(newTask.assigned_to && newTask.assigned_to !== S.user.id){
-        await db.from('notifications').insert({
-          user_id: newTask.assigned_to, type:'task_assigned',
-          message:`${S.profile.full_name} הקצה לך משימה: "${title}"`,
-          ref_id: newTask.id
-        });
-      }
-      showToast('משימה נוצרה');
+    const { error: insErr } = await db.from('tasks').insert(data);
+    if(insErr){
+      showToast('❌ שגיאה ביצירת משימה: ' + insErr.message);
+      return;
     }
+    // Reload tasks to get the new row with server-generated ID
+    await loadTasks();
+    const newTask = S.tasks.find(t => t.title === title && t.created_by === S.user.id);
+    // Notify assignee
+    if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
+      await db.from('notifications').insert({
+        user_id: data.assigned_to, type:'task_assigned',
+        message:`${S.profile.full_name} הקצה לך משימה: "${title}"`,
+        ref_id: newTask.id
+      });
+    }
+    showToast('משימה נוצרה');
   }
   closeModal();
   if(S.currentPage==='home') renderHome();
