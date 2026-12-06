@@ -1862,6 +1862,7 @@ function openTaskModal(id){
         <select id="t-type" class="form-select" onchange="S.selectedTaskType=this.value">
           <option value="regular" ${(t?.task_type||'regular')==='regular'?'selected':''}>📌 רגילה</option>
           <option value="rolling" ${t?.task_type==='rolling'?'selected':''}>🔄 מתגלגלת</option>
+          ${t?.task_type==='recurring_instance'?'<option value="recurring_instance" selected>📅 חוזרת</option>':''}
         </select>
       </div>
     </div>
@@ -1903,18 +1904,24 @@ function pickUrgency(l){
 }
 
 async function saveTask(){
-  const title = $('t-title').value.trim();
+  try {
+  const titleEl = $('t-title');
+  if(!titleEl){ showToast('❌ שגיאה: שדה כותרת לא נמצא'); return; }
+  const title = titleEl.value.trim();
   if(!title){ showToast('יש להזין כותרת'); return; }
+  const statusEl = $('t-status');
+  const typeEl = $('t-type');
   const data = {
-    title, description: $('t-desc').value.trim()||null,
+    title, description: ($('t-desc')?.value||'').trim()||null,
     urgency_level: S.selectedUrgency,
-    task_type: $('t-type').value,
-    assigned_to: $('t-assign').value||null,
-    due_date: $('t-date').value||null,
-    due_time: $('t-time').value||null,
+    task_type: typeEl ? typeEl.value : (S.tasks.find(x=>x.id===S.editingTaskId)?.task_type||'regular'),
+    assigned_to: $('t-assign')?.value||null,
+    due_date: $('t-date')?.value||null,
+    due_time: $('t-time')?.value||null,
   };
   if(S.editingTaskId){
-    data.status = $('t-status').value;
+    if(!statusEl){ showToast('❌ שגיאה: שדה סטטוס לא נמצא'); return; }
+    data.status = statusEl.value;
     const { error } = await db.from('tasks').update(data).eq('id', S.editingTaskId);
     if(error){
       showToast('❌ שגיאה בשמירה: ' + error.message);
@@ -1947,6 +1954,7 @@ async function saveTask(){
   closeModal();
   if(S.currentPage==='home') renderHome();
   else renderTasks();
+  } catch(e){ showToast('❌ שגיאה: ' + e.message); }
 }
 
 async function deleteTask(id){
