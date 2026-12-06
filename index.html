@@ -426,6 +426,15 @@ html { height: 100%; }
 .status-select.s-in_progress { background: #fef3c7; color: #d97706; border-color: #f59e0b; }
 .status-select.s-done { background: var(--okb); color: var(--ok); border-color: var(--ok); }
 
+.due-date-inline {
+  font-size: 11px; border: 1.5px solid var(--border); border-radius: 8px;
+  padding: 2px 6px; background: var(--bg2); color: var(--fg2);
+  cursor: pointer; outline: none; font-family: inherit;
+  transition: border-color 0.15s;
+}
+.due-date-inline:focus, .due-date-inline:hover { border-color: var(--accent); }
+.due-date-inline::-webkit-calendar-picker-indicator { opacity: 0.5; cursor: pointer; }
+
 .task-info { flex: 1; min-width: 0; }
 .task-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-title.done-text { text-decoration: line-through; color: var(--fg3); }
@@ -1340,13 +1349,17 @@ function renderHome(){
                   ${t.escalation_count>0?`<span style="color:var(--u4);font-size:10px">↑${t.escalation_count}</span>`:''}
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-                <select class="status-select s-${t.status}" onchange="setStatus('${t.id}',this.value)">
-                  <option value="open" ${t.status==='open'?'selected':''}>פתוח</option>
-                  <option value="in_progress" ${t.status==='in_progress'?'selected':''}>בביצוע</option>
-                  <option value="done" ${t.status==='done'?'selected':''}>בוצע</option>
-                </select>
-                <span class="ubadge ${urgencyClass(t.urgency_level)}">${urgencyLabel(t.urgency_level)}</span>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <select class="status-select s-${t.status}" onchange="setStatus('${t.id}',this.value)">
+                    <option value="open" ${t.status==='open'?'selected':''}>פתוח</option>
+                    <option value="in_progress" ${t.status==='in_progress'?'selected':''}>בביצוע</option>
+                    <option value="done" ${t.status==='done'?'selected':''}>בוצע</option>
+                  </select>
+                  <span class="ubadge ${urgencyClass(t.urgency_level)}">${urgencyLabel(t.urgency_level)}</span>
+                </div>
+                <input type="date" class="due-date-inline" value="${t.due_date||''}"
+                  onchange="setDueDate('${t.id}',this.value)" title="קבע תאריך יעד">
               </div>
             </div>
           `).join('') : '<div class="empty-state" style="padding:24px"><div class="empty-icon">🎉</div><p>אין משימות פתוחות להיום</p></div>'}
@@ -1419,12 +1432,14 @@ function renderTasks(){
               <span style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80px">${assignee.full_name.split(' ')[0]}</span>
             </div>` : '<span style="color:var(--fg3);font-size:12px">לא הוקצה</span>'}
           </div>
-          <div onclick="event.stopPropagation()">
+          <div onclick="event.stopPropagation()" style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">
             <select class="status-select s-${t.status}" onchange="setStatus('${t.id}',this.value)">
               <option value="open" ${t.status==='open'?'selected':''}>פתוח</option>
               <option value="in_progress" ${t.status==='in_progress'?'selected':''}>בביצוע</option>
               <option value="done" ${t.status==='done'?'selected':''}>בוצע</option>
             </select>
+            <input type="date" class="due-date-inline" value="${t.due_date||''}"
+              onchange="setDueDate('${t.id}',this.value)" title="תאריך יעד">
           </div>
         </div>`;
       }).join('')}
@@ -1778,6 +1793,13 @@ async function sendPasswordResetForUser(){
 async function setStatus(id, newStatus){
   await db.from('tasks').update({status:newStatus}).eq('id',id);
   const t=S.tasks.find(x=>x.id===id); if(t) t.status=newStatus;
+  if(S.currentPage==='home') renderHome();
+  else renderTasks();
+}
+
+async function setDueDate(id, date){
+  await db.from('tasks').update({due_date: date||null}).eq('id',id);
+  const t=S.tasks.find(x=>x.id===id); if(t) t.due_date=date||null;
   if(S.currentPage==='home') renderHome();
   else renderTasks();
 }
