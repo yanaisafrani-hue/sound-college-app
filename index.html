@@ -573,7 +573,7 @@ html { height: 100%; }
 .modal-body { padding: 24px; }
 .modal-footer {
   padding: 16px 24px; border-top: 1px solid var(--border);
-  display: flex; gap: 10px; justify-content: flex-start;
+  display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-start;
 }
 
 .modal-close {
@@ -1822,9 +1822,16 @@ async function sendPasswordResetForUser(){
 }
 
 // ── TASK ACTIONS ──
+async function updateTaskField(id, patch){
+  const { data:rows, error } = await db.from('tasks').update(patch).eq('id',id).select('id');
+  if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return false; }
+  if(!rows || !rows.length){ showToast('❌ השינוי לא נשמר — אין הרשאה'); return false; }
+  const t=S.tasks.find(x=>x.id===id); if(t) Object.assign(t, patch);
+  return true;
+}
+
 async function setStatus(id, newStatus){
-  await db.from('tasks').update({status:newStatus}).eq('id',id);
-  const t=S.tasks.find(x=>x.id===id); if(t) t.status=newStatus;
+  if(!await updateTaskField(id, {status:newStatus})){ refreshCurrentPage(); return; }
   if(newStatus !== 'done' && S.taskFilter === 'archive'){
     S.taskFilter = 'all';
     document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));
@@ -1836,10 +1843,8 @@ async function setStatus(id, newStatus){
 }
 
 async function setDueDate(id, date){
-  await db.from('tasks').update({due_date: date||null}).eq('id',id);
-  const t=S.tasks.find(x=>x.id===id); if(t) t.due_date=date||null;
-  if(S.currentPage==='home') renderHome();
-  else renderTasks();
+  await updateTaskField(id, {due_date: date||null});
+  refreshCurrentPage();
 }
 
 async function changeUrgency(id, current, delta){
@@ -1916,9 +1921,16 @@ function openTaskModal(id){
   `;
 
   $('modal-footer').innerHTML = `
-    <button class="btn btn-primary" onclick="saveTask()">💾 שמירה</button>
-    ${t?`<button class="btn btn-danger btn-sm" onclick="deleteTask('${t.id}')">🗑 מחיקה</button>`:''}
+    <button class="btn btn-primary" id="task-save-btn" onclick="saveTask()">💾 שמירה</button>
+    ${t?`<button class="btn btn-danger btn-sm" id="task-del-btn" onclick="askDeleteTask()">🗑 מחיקה</button>`:''}
     <button class="btn btn-outline btn-sm" onclick="closeModal()">ביטול</button>
+    ${t?`<div id="task-del-confirm" hidden style="width:100%;background:var(--danger);color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <span>למחוק את המשימה לצמיתות?</span>
+      <span style="display:flex;gap:8px">
+        <button type="button" onclick="deleteTask('${t.id}')" style="background:#fff;color:var(--danger);border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:700">מחק</button>
+        <button type="button" onclick="$('task-del-confirm').hidden=true" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">ביטול</button>
+      </span>
+    </div>`:''}
   `;
 
   $('modal-backdrop').hidden = false;
@@ -1932,68 +1944,76 @@ function pickUrgency(l){
   });
 }
 
-async function saveTask(){
-  try {
-  const titleEl = $('t-title');
-  if(!titleEl){ showToast('❌ שגיאה: שדה כותרת לא נמצא'); return; }
-  const title = titleEl.value.trim();
-  if(!title){ showToast('יש להזין כותרת'); return; }
-  const statusEl = $('t-status');
-  const typeEl = $('t-type');
-  const data = {
-    title, description: ($('t-desc')?.value||'').trim()||null,
-    urgency_level: S.selectedUrgency,
-    task_type: typeEl ? typeEl.value : (S.tasks.find(x=>x.id===S.editingTaskId)?.task_type||'regular'),
-    assigned_to: $('t-assign')?.value||null,
-    due_date: $('t-date')?.value||null,
-    due_time: $('t-time')?.value||null,
-  };
-  if(S.editingTaskId){
-    if(!statusEl){ showToast('❌ שגיאה: שדה סטטוס לא נמצא'); return; }
-    data.status = statusEl.value;
-    const { error } = await db.from('tasks').update(data).eq('id', S.editingTaskId);
-    if(error){
-      showToast('❌ שגיאה בשמירה: ' + error.message);
-      return;
-    }
-    const t=S.tasks.find(x=>x.id===S.editingTaskId);
-    if(t) Object.assign(t,data);
-    showToast('משימה עודכנה');
-  } else {
-    data.created_by = S.user.id;
-    data.last_escalated_at = new Date().toISOString();
-    const { error: insErr } = await db.from('tasks').insert(data);
-    if(insErr){
-      showToast('❌ שגיאה ביצירת משימה: ' + insErr.message);
-      return;
-    }
-    // Reload tasks to get the new row with server-generated ID
-    await loadTasks();
-    const newTask = S.tasks.find(t => t.title === title && t.created_by === S.user.id);
-    // Notify assignee (failure here must not block task creation)
-    if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
-      const name = S.profile?.full_name || '';
-      db.from('notifications').insert({
-        user_id: data.assigned_to, type:'task_assigned',
-        message:`${name} הקצה לך משימה: "${title}"`,
-        ref_id: newTask.id
-      }).catch(()=>{});
-    }
-    showToast('משימה נוצרה');
-  }
-  closeModal();
+function refreshCurrentPage(){
   if(S.currentPage==='home') renderHome();
-  else renderTasks();
-  } catch(e){ showToast('❌ שגיאה: ' + e.message); }
+  else if(S.currentPage==='tasks') renderTasks();
+}
+
+async function saveTask(){
+  if(S.savingTask) return;
+  const btn = $('task-save-btn');
+  S.savingTask = true;
+  if(btn){ btn.disabled = true; btn.textContent = 'שומר...'; }
+  try {
+    const title = ($('t-title')?.value||'').trim();
+    if(!title){ showToast('יש להזין כותרת'); return; }
+    const typeEl = $('t-type');
+    const data = {
+      title, description: ($('t-desc')?.value||'').trim()||null,
+      urgency_level: S.selectedUrgency,
+      task_type: typeEl ? typeEl.value : (S.tasks.find(x=>x.id===S.editingTaskId)?.task_type||'regular'),
+      assigned_to: $('t-assign')?.value||null,
+      due_date: $('t-date')?.value||null,
+      due_time: $('t-time')?.value||null,
+    };
+    if(S.editingTaskId){
+      const statusEl = $('t-status');
+      if(statusEl) data.status = statusEl.value;
+      const { data:rows, error } = await db.from('tasks').update(data).eq('id', S.editingTaskId).select('id');
+      if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return; }
+      if(!rows || !rows.length){ showToast('❌ המשימה לא נשמרה — אין הרשאה לערוך אותה'); return; }
+      showToast('✅ משימה עודכנה');
+    } else {
+      data.created_by = S.user.id;
+      data.last_escalated_at = new Date().toISOString();
+      const { data:newTask, error } = await db.from('tasks').insert(data).select().single();
+      if(error){ showToast('❌ שגיאה ביצירת משימה: ' + error.message); return; }
+      if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
+        db.from('notifications').insert({
+          user_id: data.assigned_to, type:'task_assigned',
+          message:`${S.profile?.full_name||''} הקצה לך משימה: "${title}"`,
+          ref_id: newTask.id
+        }).then(()=>{}, ()=>{});
+      }
+      showToast('✅ משימה נוצרה');
+    }
+    closeModal();
+    await loadTasks();
+    refreshCurrentPage();
+  } catch(e){
+    showToast('❌ שגיאה: ' + e.message);
+  } finally {
+    S.savingTask = false;
+    if(btn){ btn.disabled = false; btn.textContent = '💾 שמירה'; }
+  }
+}
+
+function askDeleteTask(){
+  $('task-del-confirm').hidden = false;
 }
 
 async function deleteTask(id){
-  if(!confirm('למחוק את המשימה?')) return;
-  await db.from('tasks').delete().eq('id',id);
-  S.tasks = S.tasks.filter(t=>t.id!==id);
-  closeModal();
-  renderTasks();
-  showToast('משימה נמחקה');
+  try {
+    const { data:rows, error } = await db.from('tasks').delete().eq('id',id).select('id');
+    if(error){ showToast('❌ שגיאה במחיקה: ' + error.message); return; }
+    if(!rows || !rows.length){ showToast('❌ המשימה לא נמחקה — רק מנהל יכול למחוק משימות'); return; }
+    closeModal();
+    await loadTasks();
+    refreshCurrentPage();
+    showToast('🗑 משימה נמחקה');
+  } catch(e){
+    showToast('❌ שגיאה: ' + e.message);
+  }
 }
 
 // ── MEETING MODAL ──
@@ -2274,8 +2294,15 @@ function openRecurrenceModal(id){
 
   $('modal-footer').innerHTML = `
     <button class="btn btn-primary" onclick="saveRecurrence()">💾 שמירה</button>
-    ${r?`<button class="btn btn-danger btn-sm" onclick="deleteRecurrence('${r.id}')">🗑 מחיקה</button>`:''}
+    ${r?`<button class="btn btn-danger btn-sm" onclick="$('rec-del-confirm').hidden=false">🗑 מחיקה</button>`:''}
     <button class="btn btn-outline btn-sm" onclick="closeModal()">ביטול</button>
+    ${r?`<div id="rec-del-confirm" hidden style="width:100%;background:var(--danger);color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <span>למחוק את התבנית? משימות שנוצרו ממנה לא יימחקו.</span>
+      <span style="display:flex;gap:8px">
+        <button type="button" onclick="deleteRecurrence('${r.id}')" style="background:#fff;color:var(--danger);border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:700">מחק</button>
+        <button type="button" onclick="$('rec-del-confirm').hidden=true" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">ביטול</button>
+      </span>
+    </div>`:''}
   `;
   $('modal-backdrop').hidden = false;
 }
@@ -2337,8 +2364,9 @@ async function saveRecurrence(){
 }
 
 async function deleteRecurrence(id){
-  if(!confirm('למחוק את התבנית? משימות שנוצרו ממנה לא יימחקו.')) return;
-  await db.from('task_recurrence').delete().eq('id',id);
+  const { data:rows, error } = await db.from('task_recurrence').delete().eq('id',id).select('id');
+  if(error){ showToast('❌ שגיאה במחיקה: ' + error.message); return; }
+  if(!rows || !rows.length){ showToast('❌ התבנית לא נמחקה — אין הרשאה'); return; }
   S.recurrences = S.recurrences.filter(r=>r.id!==id);
   closeModal();
   renderRecurrences();
