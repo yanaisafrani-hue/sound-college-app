@@ -416,6 +416,18 @@ html { height: 100%; }
 .task-check:hover { border-color: var(--ok); color: var(--ok); }
 .task-check.done { background: var(--okb); border-color: var(--ok); color: var(--ok); }
 
+.task-status-cycle {
+  width: 28px; height: 28px; border-radius: 6px;
+  border: 2px solid var(--border); background: none;
+  cursor: pointer; flex-shrink: 0; display: flex; align-items: center;
+  justify-content: center; transition: all 0.15s; font-size: 11px;
+  color: var(--fg3);
+}
+.task-status-cycle:hover { border-color: var(--accent); color: var(--accent); }
+.task-status-cycle.s-open { border-color: var(--border); color: var(--fg3); }
+.task-status-cycle.s-in_progress { border-color: #f59e0b; color: #f59e0b; background: #fef3c7; }
+.task-status-cycle.s-done { border-color: var(--ok); color: var(--ok); background: var(--okb); }
+
 .task-info { flex: 1; min-width: 0; }
 .task-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-title.done-text { text-decoration: line-through; color: var(--fg3); }
@@ -1192,7 +1204,8 @@ function navigate(page){
 // ── HOME ──
 function renderHome(){
   const myTasks = S.tasks.filter(t => t.assigned_to === S.user.id);
-  const todayTasks = myTasks.filter(t => t.status !== 'done');
+  const todayDateStr = new Date().toISOString().split('T')[0];
+  const todayTasks = myTasks.filter(t => t.status !== 'done' && t.due_date && t.due_date <= todayDateStr);
   const urgent = S.tasks.filter(t=>t.urgency_level===4&&t.status!=='done');
   const doneToday = S.tasks.filter(t=>t.status==='done' && t.updated_at && new Date(t.updated_at).toDateString()===new Date().toDateString());
   const openAll = S.tasks.filter(t=>t.status!=='done');
@@ -1320,8 +1333,8 @@ function renderHome(){
         <div style="padding:8px 16px">
           ${agenda.length ? agenda.map(t=>`
             <div class="task-item">
-              <button class="task-check ${t.status==='done'?'done':''}"
-                onclick="quickToggle('${t.id}','${t.status}')" title="שנה סטטוס">✓</button>
+              <button class="task-status-cycle s-${t.status}"
+                onclick="cycleStatus('${t.id}','${t.status}')" title="לחץ לשינוי סטטוס">${t.status==='done'?'✓':t.status==='in_progress'?'▶':'○'}</button>
               <div class="task-info">
                 <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
                 <div class="task-meta">
@@ -1383,8 +1396,8 @@ function renderTasks(){
         return `
         <div class="task-row" onclick="openTaskModal('${t.id}')" style="cursor:pointer">
           <div onclick="event.stopPropagation()">
-            <button class="task-check ${t.status==='done'?'done':''}"
-              onclick="quickToggle('${t.id}','${t.status}')">✓</button>
+            <button class="task-status-cycle s-${t.status}"
+              onclick="cycleStatus('${t.id}','${t.status}')" title="לחץ לשינוי סטטוס">${t.status==='done'?'✓':t.status==='in_progress'?'▶':'○'}</button>
           </div>
           <div class="task-info" style="min-width:0">
             <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
@@ -1756,8 +1769,9 @@ async function sendPasswordResetForUser(){
 }
 
 // ── TASK ACTIONS ──
-async function quickToggle(id, currentStatus){
-  const next = currentStatus==='done' ? 'open' : 'done';
+async function cycleStatus(id, currentStatus){
+  const order = ['open','in_progress','done'];
+  const next = order[(order.indexOf(currentStatus)+1) % order.length];
   await db.from('tasks').update({status:next}).eq('id',id);
   const t=S.tasks.find(x=>x.id===id); if(t) t.status=next;
   if(S.currentPage==='home') renderHome();
