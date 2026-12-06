@@ -905,6 +905,8 @@ html { height: 100%; }
 const SUPA_URL = 'https://hnydaubiwtbsnyojabbk.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhueWRhdWJpd3Ric255b2phYmJrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwMTAzOTcsImV4cCI6MjExMDU4NjM5N30.XFSmPZGXhpexw3CG-hB0Bv049R_Y_WwOC0B1c0ETcKw';
 const db = supabase.createClient(SUPA_URL, SUPA_KEY);
+const GOOGLE_CLIENT_ID = '1083916293005-tkje30mvdro2kjr54v1ta74nc92tgum4.apps.googleusercontent.com';
+const GCAL_REDIRECT_URI = (() => { const u = new URL(window.location.href); return u.origin + u.pathname.replace(/\/$/, ''); })();
 
 // ── STATE ──
 const S = {
@@ -923,6 +925,8 @@ const S = {
   currentPage: 'home',
   selectedUrgency: 1,
   selectedTaskType: 'regular',
+  gcalConnected: false,
+  gcalEvents: [],
 };
 
 // ── UTILS ──
@@ -1018,6 +1022,10 @@ async function onAuth(user){
   showApp();
   initTheme();
   navigate('home');
+  await handleGcalCallbackIfNeeded();
+  checkGcalConnected().then(connected => {
+    if (connected) loadGcalEvents().then(() => { if(S.currentPage==='meetings') renderMeetings(); });
+  });
 }
 
 async function doLogin(){
@@ -1405,25 +1413,42 @@ function onSearch(){
 // ── MEETINGS ──
 function renderMeetings(){
   const list = $('meetings-list');
-  if(!S.meetings.length){
+  const appItems = S.meetings.map(m => ({
+    _type: 'app', _start: new Date(m.start_time),
+    title: m.title, description: m.description, participants: m.participants || [],
+  }));
+  const gcalItems = S.gcalEvents.map(e => {
+    const startRaw = e.start?.dateTime || e.start?.date;
+    const start = startRaw ? new Date(startRaw) : null;
+    return start ? { _type:'gcal', _start:start, title:e.summary||'(ללא שם)', description:e.description||'', location:e.location, link:e.htmlLink } : null;
+  }).filter(Boolean);
+  const all = [...appItems, ...gcalItems].sort((a,b)=>a._start-b._start);
+  if (!all.length) {
     list.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">📅</div><p>אין פגישות קרובות</p></div></div>`;
     return;
   }
-  list.innerHTML = S.meetings.map(m=>{
-    const d=new Date(m.start_time);
-    return `<div class="card" style="margin-bottom:12px">
+  const header = S.gcalConnected ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+    <span style="font-size:13px;color:var(--fg3)">📅 גוגל קלנדר מחובר — ${gcalItems.length} אירועים</span>
+    <button class="btn btn-outline btn-sm" style="font-size:11px;padding:3px 8px" onclick="loadGcalEvents().then(renderMeetings)">🔄</button>
+  </div>` : '';
+  list.innerHTML = header + all.map(m => {
+    const d = m._start;
+    const isGcal = m._type === 'gcal';
+    return `<div class="card" style="margin-bottom:12px;${isGcal?'border-right:3px solid #4285f4':''}">
       <div class="card-body">
         <div style="display:flex;align-items:center;gap:16px">
           <div style="text-align:center;min-width:52px">
-            <div style="font-size:28px;font-weight:800;color:var(--accent);line-height:1">${d.getDate()}</div>
+            <div style="font-size:28px;font-weight:800;color:${isGcal?'#4285f4':'var(--accent)'};line-height:1">${d.getDate()}</div>
             <div style="font-size:11px;color:var(--fg3)">${heDay(d)}</div>
           </div>
-          <div style="flex:1">
+          <div style="flex:1;min-width:0">
             <div style="font-size:15px;font-weight:700;margin-bottom:4px">${escHtml(m.title)}</div>
-            ${m.description?`<div style="font-size:13px;color:var(--fg2);margin-bottom:6px">${escHtml(m.description)}</div>`:''}
+            ${m.description?`<div style="font-size:13px;color:var(--fg2);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(m.description)}</div>`:''}
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <span class="meeting-time-badge">🕐 ${d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})}</span>
-              <span class="meeting-time-badge">👥 ${(m.participants||[]).length} משתתפים</span>
+              ${!isGcal?`<span class="meeting-time-badge">👥 ${m.participants.length} משתתפים</span>`:''}
+              ${m.location?`<span class="meeting-time-badge">📍 ${escHtml(m.location)}</span>`:''}
+              ${isGcal&&m.link?`<a href="${m.link}" target="_blank" style="font-size:11px;color:#4285f4;text-decoration:none">פתח בגוגל →</a>`:''}
             </div>
           </div>
         </div>
@@ -1548,6 +1573,25 @@ function renderSettings(){
         `).join('')}
       </div>
     </div>` : ''}
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-header">
+        <span class="card-title">📅 גוגל קלנדר</span>
+        ${S.gcalConnected ? '<span class="ubadge ok" style="background:var(--okb);color:var(--ok)">✅ מחובר</span>' : '<span class="ubadge u4" style="background:var(--u4b);color:var(--u4)">לא מחובר</span>'}
+      </div>
+      <div class="card-body">
+        ${S.gcalConnected ? `
+          <p style="font-size:13px;color:var(--fg2);margin-bottom:12px">גוגל קלנדר מחובר. אירועים מגוגל קלנדר שלך מוצגים בדף הפגישות.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="loadGcalEvents().then(()=>{if(S.currentPage==='meetings')renderMeetings();showToast('סונכרן!')})">🔄 סנכרן עכשיו</button>
+            <button class="btn btn-outline btn-sm" style="color:var(--u4)" onclick="disconnectGoogleCalendar()">🔌 נתק</button>
+          </div>
+        ` : `
+          <p style="font-size:13px;color:var(--fg2);margin-bottom:12px">חבר את גוגל קלנדר כדי לראות את האירועים שלך ולסנכרן פגישות.</p>
+          <button class="btn btn-primary btn-sm" onclick="connectGoogleCalendar()">🔗 חבר גוגל קלנדר</button>
+        `}
+      </div>
+    </div>
 
     <div class="card">
       <div class="card-header"><span class="card-title">🔧 תחזוקה יומית</span></div>
@@ -2172,6 +2216,94 @@ async function runMaintenanceManual(){
     renderSettings();
   } catch(e){ showToast('שגיאת רשת'); }
   if(btn){ btn.disabled=false; btn.textContent='▶ הרץ עכשיו'; }
+}
+
+// ── GOOGLE CALENDAR ──
+async function gcalCall(action, params = {}) {
+  const { data:{ session } } = await db.auth.getSession();
+  const res = await fetch(`${SUPA_URL}/functions/v1/google-calendar-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${session.access_token}`, 'apikey': SUPA_KEY },
+    body: JSON.stringify({ action, ...params })
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || `שגיאה ${res.status}`);
+  return json;
+}
+
+async function checkGcalConnected() {
+  try {
+    const { connected } = await gcalCall('check_connected');
+    S.gcalConnected = connected;
+    return connected;
+  } catch(e) { return false; }
+}
+
+function connectGoogleCalendar() {
+  const params = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: GCAL_REDIRECT_URI,
+    response_type: 'code',
+    scope: 'https://www.googleapis.com/auth/calendar',
+    access_type: 'offline',
+    prompt: 'consent',
+    state: 'gcal_oauth',
+  });
+  window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+}
+
+async function disconnectGoogleCalendar() {
+  if (!confirm('לנתק את גוגל קלנדר?')) return;
+  try {
+    await gcalCall('disconnect');
+    S.gcalConnected = false;
+    S.gcalEvents = [];
+    renderSettings();
+    if (S.currentPage==='meetings') renderMeetings();
+    showToast('גוגל קלנדר נותק');
+  } catch(e) { showToast('שגיאה בניתוק'); }
+}
+
+async function handleGcalCallbackIfNeeded() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const code = urlParams.get('code');
+  const state = urlParams.get('state');
+  if (!code || state !== 'gcal_oauth') return;
+  window.history.replaceState({}, '', window.location.pathname);
+  showToast('⏳ מחבר גוגל קלנדר...');
+  try {
+    const { data:{ session } } = await db.auth.getSession();
+    const res = await fetch(`${SUPA_URL}/functions/v1/google-oauth-callback`, {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${session.access_token}`, 'apikey': SUPA_KEY },
+      body: JSON.stringify({ code, redirect_uri: GCAL_REDIRECT_URI })
+    });
+    const json = await res.json();
+    if (json.success) {
+      S.gcalConnected = true;
+      showToast('✅ גוגל קלנדר חובר בהצלחה!');
+      renderSettings();
+      await loadGcalEvents();
+      if (S.currentPage==='meetings') renderMeetings();
+    } else {
+      showToast('❌ שגיאה: ' + (json.error || 'שגיאה לא ידועה'));
+    }
+  } catch(e) {
+    showToast('❌ שגיאת רשת בחיבור גוגל קלנדר');
+  }
+}
+
+async function loadGcalEvents() {
+  if (!S.gcalConnected) return;
+  try {
+    const now = new Date();
+    const timeMin = now.toISOString();
+    const timeMax = new Date(now.getFullYear(), now.getMonth() + 2, 0).toISOString();
+    const { events } = await gcalCall('get_events', { timeMin, timeMax });
+    S.gcalEvents = (events || []).filter(e => e.status !== 'cancelled');
+  } catch(e) {
+    if (e.message === 'NOT_CONNECTED') S.gcalConnected = false;
+  }
 }
 
 // ── BOOT ──
