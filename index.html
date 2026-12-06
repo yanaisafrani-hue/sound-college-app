@@ -491,6 +491,8 @@ html { height: 100%; }
 }
 .filter-chip:hover { border-color: var(--accent); color: var(--accent); }
 .filter-chip.active { border-color: var(--accent); background: var(--accent-l); color: var(--accent); }
+.filter-chip-archive { color: var(--fg3); }
+.filter-chip-archive.active { border-color: #6b7280; background: #f3f4f6; color: #374151; }
 
 /* ── FULL TASK TABLE ── */
 .task-table { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
@@ -807,11 +809,12 @@ html { height: 100%; }
           <button class="filter-chip active" data-filter="all" onclick="setFilter('all',this)">הכל</button>
           <button class="filter-chip" data-filter="open" onclick="setFilter('open',this)">פתוח</button>
           <button class="filter-chip" data-filter="in_progress" onclick="setFilter('in_progress',this)">בביצוע</button>
-          <button class="filter-chip" data-filter="done" onclick="setFilter('done',this)">בוצע</button>
           <button class="filter-chip" data-filter="u4" onclick="setFilter('u4',this)">🔴 קריטי</button>
           <button class="filter-chip" data-filter="u3" onclick="setFilter('u3',this)">🟠 גבוה</button>
           <button class="filter-chip" data-filter="u2" onclick="setFilter('u2',this)">🟡 בינוני</button>
           <button class="filter-chip" data-filter="mine" onclick="setFilter('mine',this)">שלי</button>
+          <span style="width:1px;height:20px;background:var(--border);display:inline-block;margin:0 4px;vertical-align:middle"></span>
+          <button class="filter-chip filter-chip-archive" data-filter="archive" onclick="setFilter('archive',this)">📦 ארכיון</button>
           <select id="filter-employee" class="form-select" style="height:32px;padding:0 10px;font-size:13px;min-width:130px;border-radius:20px" onchange="setEmployeeFilter(this.value)">
             <option value="">👤 כל העובדים</option>
           </select>
@@ -1386,13 +1389,17 @@ function renderTasks(){
   if(S.searchQ) list = list.filter(t=>t.title.includes(S.searchQ)||t.description?.includes(S.searchQ));
   // Employee filter (independent of status/urgency filters)
   if(S.employeeFilter) list = list.filter(t=>t.assigned_to===S.employeeFilter);
-  if(S.taskFilter==='mine') list = list.filter(t=>t.assigned_to===S.user.id);
-  else if(S.taskFilter==='open') list = list.filter(t=>t.status==='open');
-  else if(S.taskFilter==='in_progress') list = list.filter(t=>t.status==='in_progress');
-  else if(S.taskFilter==='done') list = list.filter(t=>t.status==='done');
-  else if(S.taskFilter==='u4') list = list.filter(t=>t.urgency_level===4&&t.status!=='done');
-  else if(S.taskFilter==='u3') list = list.filter(t=>t.urgency_level===3&&t.status!=='done');
-  else if(S.taskFilter==='u2') list = list.filter(t=>t.urgency_level===2&&t.status!=='done');
+  if(S.taskFilter==='archive') list = list.filter(t=>t.status==='done');
+  else {
+    // All non-archive views hide done tasks
+    list = list.filter(t=>t.status!=='done');
+    if(S.taskFilter==='mine') list = list.filter(t=>t.assigned_to===S.user.id);
+    else if(S.taskFilter==='open') list = list.filter(t=>t.status==='open');
+    else if(S.taskFilter==='in_progress') list = list.filter(t=>t.status==='in_progress');
+    else if(S.taskFilter==='u4') list = list.filter(t=>t.urgency_level===4);
+    else if(S.taskFilter==='u3') list = list.filter(t=>t.urgency_level===3);
+    else if(S.taskFilter==='u2') list = list.filter(t=>t.urgency_level===2);
+  }
 
   const wrap = $('tasks-table-wrap');
   if(!list.length){ wrap.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">✅</div><p>אין משימות להצגה</p></div></div>`; return; }
