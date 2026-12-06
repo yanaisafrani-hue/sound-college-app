@@ -1850,12 +1850,13 @@ async function saveTask(){
   if(S.editingTaskId){
     data.status = $('t-status').value;
     const { error } = await db.from('tasks').update(data).eq('id', S.editingTaskId);
-    if(!error){
-      const t=S.tasks.find(x=>x.id===S.editingTaskId);
-      if(t) Object.assign(t,data);
-      showToast('משימה עודכנה');
+    if(error){
+      showToast('❌ שגיאה בשמירה: ' + error.message);
+      return;
     }
-    // Notify assigned user if changed
+    const t=S.tasks.find(x=>x.id===S.editingTaskId);
+    if(t) Object.assign(t,data);
+    showToast('משימה עודכנה');
   } else {
     data.created_by = S.user.id;
     data.last_escalated_at = new Date().toISOString();
