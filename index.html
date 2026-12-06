@@ -1817,6 +1817,12 @@ async function sendPasswordResetForUser(){
 async function setStatus(id, newStatus){
   await db.from('tasks').update({status:newStatus}).eq('id',id);
   const t=S.tasks.find(x=>x.id===id); if(t) t.status=newStatus;
+  if(newStatus !== 'done' && S.taskFilter === 'archive'){
+    S.taskFilter = 'all';
+    document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));
+    const allChip = document.querySelector('[data-filter="all"]');
+    if(allChip) allChip.classList.add('active');
+  }
   if(S.currentPage==='home') renderHome();
   else renderTasks();
 }
