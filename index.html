@@ -1476,9 +1476,13 @@ function setEmployeeFilter(uid){
 }
 
 function setFilter(f, el){
+  if(f === S.taskFilter && f === 'archive'){
+    f = 'all';
+    el = document.querySelector('[data-filter="all"]');
+  }
   S.taskFilter = f;
   document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));
-  el.classList.add('active');
+  if(el) el.classList.add('active');
   renderTasks();
 }
 
