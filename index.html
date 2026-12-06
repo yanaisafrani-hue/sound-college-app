@@ -1429,7 +1429,7 @@ function renderTasks(){
         <span onclick="S.taskSort='urgency';renderTasks()" style="cursor:pointer;${S.taskSort==='urgency'?'color:var(--accent)':''}">דחיפות ${S.taskSort==='urgency'?'▼':''}</span>
         <span class="col-type">סוג</span>
         <span>אחראי</span>
-        <span onclick="S.taskSort='date';renderTasks()" style="cursor:pointer;${S.taskSort==='date'?'color:var(--accent)':''}">סטטוס / תאריך ${S.taskSort==='date'?'▼':''}</span>
+        <span onclick="S.taskSort=(S.taskSort==='date'?'urgency':'date');renderTasks()" style="cursor:pointer;${S.taskSort==='date'?'color:var(--accent)':''}">סטטוס / תאריך ${S.taskSort==='date'?'▼':''}</span>
       </div>
       ${list.map(t=>{
         const assignee = S.profiles.find(p=>p.id===t.assigned_to);
