@@ -940,6 +940,7 @@ const S = {
   notifications: [],
   recurrences: [],
   taskFilter: 'all',
+  taskSort: 'urgency',
   tasksTab: 'tasks',
   searchQ: '',
   editingTaskId: null,
@@ -1403,6 +1404,20 @@ function renderTasks(){
     else if(S.taskFilter==='u2') list = list.filter(t=>t.urgency_level===2);
   }
 
+  // Sort
+  if(S.taskSort==='date'){
+    list.sort((a,b)=>{
+      if(a.due_date&&b.due_date) return a.due_date.localeCompare(b.due_date);
+      if(a.due_date) return -1; if(b.due_date) return 1; return 0;
+    });
+  } else {
+    list.sort((a,b)=>{
+      if(b.urgency_level!==a.urgency_level) return b.urgency_level-a.urgency_level;
+      if(a.due_date&&b.due_date) return a.due_date.localeCompare(b.due_date);
+      if(a.due_date) return -1; if(b.due_date) return 1; return 0;
+    });
+  }
+
   const wrap = $('tasks-table-wrap');
   if(!list.length){ wrap.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">✅</div><p>אין משימות להצגה</p></div></div>`; return; }
 
@@ -1411,10 +1426,10 @@ function renderTasks(){
       <div class="task-row thead">
         <span></span>
         <span>משימה</span>
-        <span>דחיפות</span>
+        <span onclick="S.taskSort='urgency';renderTasks()" style="cursor:pointer;${S.taskSort==='urgency'?'color:var(--accent)':''}">דחיפות ${S.taskSort==='urgency'?'▼':''}</span>
         <span class="col-type">סוג</span>
         <span>אחראי</span>
-        <span>סטטוס</span>
+        <span onclick="S.taskSort='date';renderTasks()" style="cursor:pointer;${S.taskSort==='date'?'color:var(--accent)':''}">סטטוס / תאריך ${S.taskSort==='date'?'▼':''}</span>
       </div>
       ${list.map(t=>{
         const assignee = S.profiles.find(p=>p.id===t.assigned_to);
@@ -1423,8 +1438,8 @@ function renderTasks(){
           <div></div>
           <div class="task-info" style="min-width:0">
             <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
+            ${t.due_date?`<div style="font-size:13px;font-weight:600;color:var(--fg);margin-top:2px">📅 ${t.due_date}</div>`:''}
             <div class="task-meta">
-              ${t.due_date?`<span>${t.due_date}</span>`:''}
               ${typeLabel(t.task_type)}
               ${t.escalation_count>0?`<span style="color:var(--u4);font-size:10px">↑${t.escalation_count}</span>`:''}
             </div>
