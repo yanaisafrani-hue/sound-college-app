@@ -504,6 +504,8 @@ html { height: 100%; }
   transition: background 0.1s;
 }
 .task-row:last-child { border-bottom: none; }
+.task-row-recurring { border-right: 3px solid var(--accent); background: var(--accent-l) !important; }
+.task-row-recurring:hover { filter: brightness(0.97); }
 .task-row.thead {
   font-size: 11px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.06em; color: var(--fg3); background: var(--surface2);
@@ -1417,7 +1419,7 @@ function renderTasks(){
       ${list.map(t=>{
         const assignee = S.profiles.find(p=>p.id===t.assigned_to);
         return `
-        <div class="task-row" onclick="openTaskModal('${t.id}')" style="cursor:pointer">
+        <div class="task-row ${t.task_type==='recurring_instance'?'task-row-recurring':''}" onclick="openTaskModal('${t.id}')" style="cursor:pointer">
           <div></div>
           <div class="task-info" style="min-width:0">
             <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
@@ -2085,6 +2087,42 @@ function freqDetail(r){
   return s;
 }
 
+function nextDueDate(r){
+  const today = new Date(); today.setHours(0,0,0,0);
+  const d = new Date(today);
+  if(r.frequency==='daily_workdays'){
+    do { d.setDate(d.getDate()+1); } while(d.getDay()>4||d.getDay()===5||d.getDay()===6);
+    // Israeli workdays Sun(0)-Thu(4)
+    d.setDate(today.getDate()+1);
+    while(d.getDay()===5||d.getDay()===6) d.setDate(d.getDate()+1);
+    return d;
+  }
+  if(r.frequency==='weekly'||r.frequency==='biweekly'){
+    const target = r.day_of_week??0;
+    let diff = (target - today.getDay()+7)%7 || 7;
+    if(r.frequency==='biweekly') { if(diff<7) diff+=7; }
+    d.setDate(today.getDate()+diff);
+    return d;
+  }
+  if(r.frequency==='monthly_date'){
+    const dom = r.day_of_month||1;
+    d.setDate(dom);
+    if(d<=today) { d.setMonth(d.getMonth()+1); d.setDate(dom); }
+    return d;
+  }
+  if(r.frequency==='monthly_first'){
+    d.setDate(1);
+    if(d<=today) { d.setMonth(d.getMonth()+1); d.setDate(1); }
+    return d;
+  }
+  return null;
+}
+
+function fmtDate(d){
+  if(!d) return '—';
+  return d.toLocaleDateString('he-IL',{day:'2-digit',month:'2-digit',year:'2-digit'});
+}
+
 function renderRecurrences(){
   const wrap = $('recurrences-wrap');
   if(!S.recurrences.length){
@@ -2092,17 +2130,19 @@ function renderRecurrences(){
     return;
   }
   wrap.innerHTML = `<div class="task-table">
-    <div class="task-row thead" style="grid-template-columns:1fr 130px 110px 90px 80px">
-      <span>תבנית</span><span>תדירות</span><span>אחראי</span><span>דחיפות</span><span>פעיל</span>
+    <div class="task-row thead" style="grid-template-columns:1fr 130px 100px 110px 90px 80px">
+      <span>תבנית</span><span>תדירות</span><span>תאריך הבא</span><span>אחראי</span><span>דחיפות</span><span>פעיל</span>
     </div>
     ${S.recurrences.map(r=>{
       const assignee = S.profiles.find(p=>p.id===r.assigned_to);
-      return `<div class="task-row" style="grid-template-columns:1fr 130px 110px 90px 80px;cursor:pointer" onclick="openRecurrenceModal('${r.id}')">
+      const nxt = r.is_active ? nextDueDate(r) : null;
+      return `<div class="task-row" style="grid-template-columns:1fr 130px 100px 110px 90px 80px;cursor:pointer" onclick="openRecurrenceModal('${r.id}')">
         <div class="task-info">
           <div class="task-title">${escHtml(r.title)}</div>
           ${r.due_time?`<div class="task-meta">🕐 ${r.due_time.slice(0,5)}</div>`:''}
         </div>
         <span class="freq-badge">${freqDetail(r)}</span>
+        <span style="font-size:12px;color:var(--accent);font-weight:600">${nxt?fmtDate(nxt):'—'}</span>
         <div>
           ${assignee?`<div class="assigned-pill">
             <div class="assigned-avatar" style="background:${avatarColor(assignee.full_name)}">${initials(assignee.full_name)}</div>
