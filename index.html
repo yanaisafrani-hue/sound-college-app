@@ -1213,19 +1213,36 @@ function renderHome(){
     return 0;
   }).slice(0,8);
 
-  // Next meeting
-  const nextMeeting = S.meetings[0];
+  // Merge app meetings + gcal events for home agenda
+  const now = new Date();
+  const todayStr = now.toDateString();
+  const allUpcoming = [
+    ...S.meetings.map(m => ({ _src:'app', _start: new Date(m.start_time), title: m.title, sub: `${m.participants?.length||0} משתתפים`, link: null })),
+    ...S.gcalEvents.map(e => {
+      const startRaw = e.start?.dateTime || e.start?.date;
+      const start = startRaw ? new Date(startRaw) : null;
+      return start ? { _src:'gcal', _start: start, title: e.summary||'(ללא שם)', sub: e.location||'', link: e.htmlLink } : null;
+    }).filter(Boolean),
+  ].sort((a,b)=>a._start-b._start);
+
+  const nextMeeting = allUpcoming[0];
+  const todayMeetingsCount = allUpcoming.filter(m => m._start.toDateString() === todayStr).length;
+
   const nm = nextMeeting ? (() => {
-    const d=new Date(nextMeeting.start_time);
-    return `<div class="meeting-preview">
+    const d = nextMeeting._start;
+    const isGcal = nextMeeting._src === 'gcal';
+    return `<div class="meeting-preview" style="${isGcal?'border-right:3px solid #4285f4':''}">
       <div class="meeting-date-col">
-        <div class="meeting-day-num">${d.getDate()}</div>
+        <div class="meeting-day-num" style="color:${isGcal?'#4285f4':'var(--accent)'}">${d.getDate()}</div>
         <div class="meeting-day-name">${heDay(d)}</div>
       </div>
       <div class="meeting-info">
         <h4>${escHtml(nextMeeting.title)}</h4>
-        <p>${nextMeeting.participants?.length||0} משתתפים</p>
-        <div class="meeting-time-badge">🕐 ${d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})}</div>
+        <p>${nextMeeting.sub || ''}</p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div class="meeting-time-badge">🕐 ${d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})}</div>
+          ${isGcal && nextMeeting.link ? `<a href="${nextMeeting.link}" target="_blank" style="font-size:11px;color:#4285f4;text-decoration:none">פתח בגוגל →</a>` : ''}
+        </div>
       </div>
     </div>`;
   })() : '<div class="empty-state" style="padding:20px"><div class="empty-icon">📅</div><p>אין פגישות קרובות</p></div>';
@@ -1246,7 +1263,7 @@ function renderHome(){
     <div class="stats-grid">
       <div class="stat-tile">
         <div class="stat-icon" style="background:var(--accent-l)">📅</div>
-        <div><div class="stat-num">${S.meetings.filter(m=>new Date(m.start_time).toDateString()===new Date().toDateString()).length}</div><div class="stat-label">פגישות היום</div></div>
+        <div><div class="stat-num">${todayMeetingsCount}</div><div class="stat-label">פגישות היום</div></div>
       </div>
       <div class="stat-tile">
         <div class="stat-icon" style="background:var(--okb)">✅</div>
