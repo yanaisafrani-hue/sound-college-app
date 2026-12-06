@@ -2264,10 +2264,32 @@ async function saveRecurrence(){
   } else {
     data.created_by = S.user.id;
     const { data:newR, error } = await db.from('task_recurrence').insert(data).select().single();
-    if(!error){ S.recurrences.unshift(newR); showToast('תבנית נוצרה'); }
+    if(!error){
+      S.recurrences.unshift(newR);
+      // Create the first task instance immediately
+      const nxt = nextDueDate(newR);
+      const taskData = {
+        title: newR.title,
+        description: newR.description||null,
+        task_type: 'recurring_instance',
+        assigned_to: newR.assigned_to||null,
+        created_by: S.user.id,
+        due_date: nxt ? nxt.toISOString().split('T')[0] : null,
+        due_time: newR.due_time||null,
+        urgency_level: newR.initial_urgency||1,
+        status: 'open',
+        recurrence_id: newR.id,
+        last_escalated_at: new Date().toISOString(),
+        escalation_count: 0,
+      };
+      const { error: taskErr } = await db.from('tasks').insert(taskData);
+      if(taskErr) showToast('תבנית נוצרה (שגיאה ביצירת המשימה הראשונה)');
+      else { await loadTasks(); showToast('תבנית נוצרה — משימה נוספה לרשימה'); }
+    } else { showToast('שגיאה ביצירת תבנית'); }
   }
   closeModal();
   renderRecurrences();
+  if(S.currentPage==='tasks') renderTasks();
 }
 
 async function deleteRecurrence(id){
