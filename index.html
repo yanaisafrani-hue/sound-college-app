@@ -1022,10 +1022,18 @@ async function init(){
   if(session) await onAuth(session.user);
   else showLogin();
 
-  db.auth.onAuthStateChange(async(_e, sess)=>{
-    if(sess) await onAuth(sess.user);
-    else showLogin();
+  // Must stay synchronous: awaiting Supabase calls here deadlocks the auth lock (token refresh, tab refocus).
+  db.auth.onAuthStateChange((event, sess)=>{
+    if(event === 'SIGNED_OUT' || !sess){ S.user = null; setTimeout(showLogin, 0); return; }
+    if(event === 'SIGNED_IN' && S.user?.id !== sess.user.id) setTimeout(()=>onAuth(sess.user), 0);
   });
+}
+
+function withTimeout(promise, ms = 15000){
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('השרת לא הגיב — רענן את הדף (F5) ונסה שוב')), ms))
+  ]);
 }
 
 async function onAuth(user){
@@ -1162,6 +1170,7 @@ async function loadNotifications(){
 }
 
 function subscribeRealtime(){
+  db.removeAllChannels();
   db.channel('tasks').on('postgres_changes',{event:'*',schema:'public',table:'tasks'}, async()=>{
     await loadTasks();
     if(S.currentPage==='home') renderHome();
@@ -1823,7 +1832,9 @@ async function sendPasswordResetForUser(){
 
 // ── TASK ACTIONS ──
 async function updateTaskField(id, patch){
-  const { data:rows, error } = await db.from('tasks').update(patch).eq('id',id).select('id');
+  let rows, error;
+  try { ({ data:rows, error } = await withTimeout(db.from('tasks').update(patch).eq('id',id).select('id'))); }
+  catch(e){ showToast('❌ ' + e.message); return false; }
   if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return false; }
   if(!rows || !rows.length){ showToast('❌ השינוי לא נשמר — אין הרשאה'); return false; }
   const t=S.tasks.find(x=>x.id===id); if(t) Object.assign(t, patch);
@@ -1962,14 +1973,14 @@ async function saveTask(){
     if(S.editingTaskId){
       const statusEl = $('t-status');
       if(statusEl) data.status = statusEl.value;
-      const { data:rows, error } = await db.from('tasks').update(data).eq('id', S.editingTaskId).select('id');
+      const { data:rows, error } = await withTimeout(db.from('tasks').update(data).eq('id', S.editingTaskId).select('id'));
       if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return; }
       if(!rows || !rows.length){ showToast('❌ המשימה לא נשמרה — אין הרשאה לערוך אותה'); return; }
       showToast('✅ משימה עודכנה');
     } else {
       data.created_by = S.user.id;
       data.last_escalated_at = new Date().toISOString();
-      const { data:newTask, error } = await db.from('tasks').insert(data).select().single();
+      const { data:newTask, error } = await withTimeout(db.from('tasks').insert(data).select().single());
       if(error){ showToast('❌ שגיאה ביצירת משימה: ' + error.message); return; }
       if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
         db.from('notifications').insert({
@@ -2007,7 +2018,7 @@ function confirmClick(btn, action){
 
 async function deleteTask(id){
   try {
-    const { data:rows, error } = await db.from('tasks').delete().eq('id',id).select('id');
+    const { data:rows, error } = await withTimeout(db.from('tasks').delete().eq('id',id).select('id'));
     if(error){ showToast('❌ שגיאה במחיקה: ' + error.message); return; }
     if(!rows || !rows.length){ showToast('❌ המשימה לא נמחקה — רק מנהל יכול למחוק משימות'); return; }
     closeModal();
