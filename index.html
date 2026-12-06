@@ -1118,7 +1118,10 @@ function showApp(){
 
 // ── DATA ──
 async function loadTasks(){
-  const { data } = await db.from('tasks').select('*').order('urgency_level', {ascending:false}).order('due_date', {ascending:true, nullsFirst:false});
+  const isAdmin = S.profile?.role === 'admin';
+  let q = db.from('tasks').select('*').order('urgency_level', {ascending:false}).order('due_date', {ascending:true, nullsFirst:false});
+  if (!isAdmin) q = q.or(`assigned_to.eq.${S.user.id},created_by.eq.${S.user.id}`);
+  const { data } = await q;
   S.tasks = data || [];
 }
 
