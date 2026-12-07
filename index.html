@@ -523,6 +523,21 @@ html { height: 100%; }
 }
 .task-row:not(.thead):hover { background: var(--surface2); }
 
+/* Main task list: scroll sideways on narrow screens, task name pinned on the right */
+.task-table-main { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.task-table-main .task-row {
+  grid-template-columns: 32px minmax(200px, 1fr) 90px 100px 110px 50px 95px 90px;
+  min-width: 860px; background: var(--surface);
+}
+.task-table-main .task-row.thead { background: var(--surface2); }
+.task-table-main .task-row > :nth-child(2) {
+  position: sticky; right: 0; z-index: 1;
+  background: inherit; align-self: stretch;
+  display: flex; flex-direction: column; justify-content: center;
+  margin-block: -12px; padding-block: 12px; padding-left: 8px;
+  box-shadow: -8px 0 8px -8px rgba(0,0,0,0.25);
+}
+
 .urgency-ctrl { display: flex; align-items: center; gap: 4px; }
 .urgency-btn {
   width: 20px; height: 20px; border-radius: 4px; border: none;
@@ -670,8 +685,6 @@ html { height: 100%; }
 @media (max-width: 900px) {
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .dash-grid { grid-template-columns: 1fr; }
-  .task-row { grid-template-columns: 32px 1fr 90px 90px 90px; }
-  .task-row .col-type, .task-row .col-esc, .task-row .col-day { display: none; }
 }
 @media (max-width: 640px) {
   .sidebar { width: 56px; }
@@ -1458,7 +1471,7 @@ function renderTasks(){
   if(!list.length){ wrap.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">✅</div><p>אין משימות להצגה</p></div></div>`; return; }
 
   wrap.innerHTML = `
-    <div class="task-table">
+    <div class="task-table task-table-main">
       <div class="task-row thead">
         <span></span>
         <span>משימה</span>
