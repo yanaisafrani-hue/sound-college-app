@@ -2010,7 +2010,7 @@ async function addSubtask(){
   const subs = currentSubtasks();
   const position = subs.length ? Math.max(...subs.map(s=>s.position||0)) + 1 : 0;
   if(!S.editingTaskId){
-    S.pendingSubtasks.push({ id:'tmp-'+Date.now(), title, done:false, position });
+    S.pendingSubtasks.push({ id:'tmp-'+crypto.randomUUID(), title, done:false, position });
     input.value = '';
     renderSubtaskList();
     return;
