@@ -1085,6 +1085,7 @@ async function onAuth(user){
   showApp();
   initTheme();
   navigate('home');
+  startAutoRefresh();
   await handleGcalCallbackIfNeeded();
   checkGcalConnected().then(connected => {
     if (connected) loadGcalEvents().then(() => { if(S.currentPage==='meetings') renderMeetings(); });
@@ -1555,7 +1556,7 @@ function onSearch(){
 function renderMeetings(){
   const list = $('meetings-list');
   const appItems = S.meetings.map(m => ({
-    _type: 'app', _start: new Date(m.start_time),
+    _type: 'app', _start: new Date(m.start_time), id: m.id,
     title: m.title, description: m.description, participants: m.participants || [],
   }));
   const gcalItems = S.gcalEvents.map(e => {
@@ -1575,7 +1576,7 @@ function renderMeetings(){
   list.innerHTML = header + all.map(m => {
     const d = m._start;
     const isGcal = m._type === 'gcal';
-    return `<div class="card" style="margin-bottom:12px;${isGcal?'border-right:3px solid #4285f4':''}">
+    return `<div class="card" style="margin-bottom:12px;${isGcal?'border-right:3px solid #4285f4':'cursor:pointer'}" ${isGcal?'':`onclick="openMeetingModal('${m.id}')" title="לחץ לעריכה"`}>
       <div class="card-body">
         <div style="display:flex;align-items:center;gap:16px">
           <div style="text-align:center;min-width:52px">
@@ -1724,7 +1725,7 @@ function renderSettings(){
         ${S.gcalConnected ? `
           <p style="font-size:13px;color:var(--fg2);margin-bottom:12px">גוגל קלנדר מחובר. אירועים מגוגל קלנדר שלך מוצגים בדף הפגישות.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="loadGcalEvents().then(()=>{if(S.currentPage==='meetings')renderMeetings();showToast('סונכרן!')})">🔄 סנכרן עכשיו</button>
+            <button class="btn btn-primary btn-sm" onclick="runGoogleSync().then(loadGcalEvents).then(()=>{if(S.currentPage==='meetings')renderMeetings();showToast('סונכרן!')})">🔄 סנכרן עכשיו</button>
             <button class="btn btn-outline btn-sm" style="color:var(--u4)" onclick="disconnectGoogleCalendar()">🔌 נתק</button>
           </div>
         ` : `
@@ -1884,6 +1885,7 @@ async function updateTaskField(id, patch){
   if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return false; }
   if(!rows || !rows.length){ showToast('❌ השינוי לא נשמר — אין הרשאה'); return false; }
   const t=S.tasks.find(x=>x.id===id); if(t) Object.assign(t, patch);
+  requestGoogleSync();
   return true;
 }
 
@@ -2130,6 +2132,7 @@ async function saveTask(){
       showToast(subErr ? '⚠️ המשימה נוצרה, אבל תתי המשימות לא נשמרו: ' + subErr.message : '✅ משימה נוצרה');
     }
     closeModal();
+    requestGoogleSync();
     await loadTasks();
     refreshCurrentPage();
   } catch(e){
@@ -2160,6 +2163,7 @@ async function deleteTask(id){
     if(error){ showToast('❌ שגיאה במחיקה: ' + error.message); return; }
     if(!rows || !rows.length){ showToast('❌ המשימה לא נמחקה — רק מנהל יכול למחוק משימות'); return; }
     closeModal();
+    requestGoogleSync();
     await loadTasks();
     refreshCurrentPage();
     showToast('🗑 משימה נמחקה');
@@ -2169,29 +2173,36 @@ async function deleteTask(id){
 }
 
 // ── MEETING MODAL ──
-function openMeetingModal(){
-  $('modal-title').textContent = 'פגישה חדשה';
+function localDateStr(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function localTimeStr(d){ return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+
+function openMeetingModal(id){
+  const m = id ? S.meetings.find(x=>x.id===id) : null;
+  S.editingMeetingId = m ? m.id : null;
+  $('modal-title').textContent = m ? 'עריכת פגישה' : 'פגישה חדשה';
+  const start = m ? new Date(m.start_time) : null;
+  const parts = m?.participants || [];
   const profileOptions = S.profiles.map(p=>
-    `<option value="${p.id}">${escHtml(p.full_name)}</option>`
+    `<option value="${p.id}" ${parts.includes(p.id)?'selected':''}>${escHtml(p.full_name)}</option>`
   ).join('');
 
   $('modal-body').innerHTML = `
     <div class="form-group">
       <label class="form-label">נושא הפגישה</label>
-      <input type="text" id="m-title" class="form-input" placeholder="שם הפגישה...">
+      <input type="text" id="m-title" class="form-input" placeholder="שם הפגישה..." value="${escHtml(m?.title||'')}">
     </div>
     <div class="form-group">
       <label class="form-label">תיאור</label>
-      <textarea id="m-desc" class="form-input" rows="2"></textarea>
+      <textarea id="m-desc" class="form-input" rows="2">${escHtml(m?.description||'')}</textarea>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
       <div class="form-group">
         <label class="form-label">תאריך</label>
-        <input type="date" id="m-date" class="form-input" style="direction:ltr;text-align:right">
+        <input type="date" id="m-date" class="form-input" style="direction:ltr;text-align:right" value="${start?localDateStr(start):''}">
       </div>
       <div class="form-group">
         <label class="form-label">שעה</label>
-        <input type="time" id="m-time" class="form-input" style="direction:ltr;text-align:right">
+        <input type="time" id="m-time" class="form-input" style="direction:ltr;text-align:right" value="${start?localTimeStr(start):''}">
       </div>
     </div>
     <div class="form-group">
@@ -2202,7 +2213,8 @@ function openMeetingModal(){
   `;
 
   $('modal-footer').innerHTML = `
-    <button class="btn btn-primary" onclick="saveMeeting()">💾 שמירה</button>
+    <button class="btn btn-primary" id="meeting-save-btn" onclick="saveMeeting()">💾 שמירה</button>
+    ${m?`<button class="btn btn-danger btn-sm" onclick="confirmClick(this,()=>deleteMeeting('${m.id}'))">🗑 מחיקה</button>`:''}
     <button class="btn btn-outline btn-sm" onclick="closeModal()">ביטול</button>
   `;
   $('modal-backdrop').hidden = false;
@@ -2213,18 +2225,53 @@ async function saveMeeting(){
   const date = $('m-date').value;
   const time = $('m-time').value;
   if(!title||!date||!time){ showToast('יש למלא שדות חובה'); return; }
-  const parts = Array.from($('m-parts').selectedOptions).map(o=>o.value);
-  const start = new Date(`${date}T${time}:00`);
-  const end = new Date(start.getTime()+60*60*1000);
-  const { data:m } = await db.from('meetings').insert({
-    title, description:$('m-desc').value.trim()||null,
-    start_time:start.toISOString(), end_time:end.toISOString(),
-    created_by:S.user.id, participants:parts
-  }).select().single();
-  if(m){ S.meetings.push(m); S.meetings.sort((a,b)=>a.start_time.localeCompare(b.start_time)); }
-  closeModal();
-  renderMeetings();
-  showToast('פגישה נוצרה');
+  const btn = $('meeting-save-btn');
+  if(btn?.disabled) return;
+  if(btn){ btn.disabled = true; btn.textContent = 'שומר...'; }
+  try {
+    const parts = Array.from($('m-parts').selectedOptions).map(o=>o.value);
+    const start = new Date(`${date}T${time}:00`);
+    const existing = S.editingMeetingId ? S.meetings.find(x=>x.id===S.editingMeetingId) : null;
+    const duration = existing ? (new Date(existing.end_time) - new Date(existing.start_time)) : 60*60*1000;
+    const end = new Date(start.getTime() + duration);
+    const data = {
+      title, description:$('m-desc').value.trim()||null,
+      start_time:start.toISOString(), end_time:end.toISOString(), participants:parts
+    };
+    if(existing){
+      const { data:rows, error } = await withTimeout(db.from('meetings').update(data).eq('id', existing.id).select('id'));
+      if(error){ showToast('❌ שגיאה בשמירה: ' + error.message); return; }
+      if(!rows?.length){ showToast('❌ הפגישה לא נשמרה — רק יוצר הפגישה או מנהל יכולים לערוך'); return; }
+      showToast('✅ פגישה עודכנה');
+    } else {
+      const { error } = await withTimeout(db.from('meetings').insert({ ...data, created_by:S.user.id }));
+      if(error){ showToast('❌ שגיאה ביצירת פגישה: ' + error.message); return; }
+      showToast('✅ פגישה נוצרה');
+    }
+    closeModal();
+    requestGoogleSync();
+    await loadMeetings();
+    renderMeetings();
+    refreshCurrentPage();
+  } catch(e){
+    showToast('❌ ' + e.message);
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = '💾 שמירה'; }
+  }
+}
+
+async function deleteMeeting(id){
+  try {
+    const { data:rows, error } = await withTimeout(db.from('meetings').delete().eq('id', id).select('id'));
+    if(error){ showToast('❌ שגיאה במחיקה: ' + error.message); return; }
+    if(!rows?.length){ showToast('❌ הפגישה לא נמחקה — רק יוצר הפגישה או מנהל יכולים למחוק'); return; }
+    closeModal();
+    requestGoogleSync();
+    await loadMeetings();
+    renderMeetings();
+    refreshCurrentPage();
+    showToast('🗑 פגישה נמחקה');
+  } catch(e){ showToast('❌ ' + e.message); }
 }
 
 function closeModal(){ $('modal-backdrop').hidden=true; }
@@ -2500,7 +2547,7 @@ async function saveRecurrence(){
       };
       const { error: taskErr } = await db.from('tasks').insert(taskData);
       if(taskErr) showToast('תבנית נוצרה (שגיאה ביצירת המשימה הראשונה)');
-      else { await loadTasks(); showToast('תבנית נוצרה — משימה נוספה לרשימה'); }
+      else { requestGoogleSync(); await loadTasks(); showToast('תבנית נוצרה — משימה נוספה לרשימה'); }
     } else { showToast('שגיאה ביצירת תבנית'); }
   }
   closeModal();
@@ -2651,10 +2698,48 @@ async function loadGcalEvents() {
     const timeMin = now.toISOString();
     const timeMax = new Date(now.getFullYear(), now.getMonth() + 2, 0).toISOString();
     const { events } = await gcalCall('get_events', { timeMin, timeMax });
-    S.gcalEvents = (events || []).filter(e => e.status !== 'cancelled');
+    // Events the app itself pushed to Google are already shown as app tasks/meetings
+    S.gcalEvents = (events || []).filter(e => e.status !== 'cancelled' && e.extendedProperties?.private?.app !== 'sound-college');
   } catch(e) {
     if (e.message === 'NOT_CONNECTED') S.gcalConnected = false;
   }
+}
+
+// ── GOOGLE SYNC & AUTO REFRESH ──
+let googleSyncTimer = null;
+function requestGoogleSync(){
+  clearTimeout(googleSyncTimer);
+  googleSyncTimer = setTimeout(runGoogleSync, 1000);
+}
+
+async function runGoogleSync(){
+  try {
+    const { data:{ session } } = await db.auth.getSession();
+    if(!session) return;
+    const res = await fetch(`${SUPA_URL}/functions/v1/google-sync`, {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${session.access_token}`, 'apikey': SUPA_KEY },
+      body: JSON.stringify({ source: 'app' })
+    });
+    const report = await res.json().catch(()=>({}));
+    if(!res.ok || report.errors?.length) console.warn('google-sync', report);
+  } catch(e){ console.warn('google-sync failed', e); }
+}
+
+const AUTO_REFRESH_MS = 5 * 60 * 1000;
+let autoRefreshTimer = null;
+function startAutoRefresh(){
+  clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(autoRefresh, AUTO_REFRESH_MS);
+}
+
+async function autoRefresh(){
+  if(!S.user) return;
+  try {
+    await Promise.all([loadTasks(), loadMeetings(), loadGcalEvents()]);
+    refreshCurrentPage();
+    if(S.currentPage==='meetings') renderMeetings();
+  } catch(e){ console.warn('auto refresh failed', e); }
 }
 
 // ── BOOT ──
