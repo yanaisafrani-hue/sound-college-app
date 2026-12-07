@@ -691,6 +691,11 @@ html { height: 100%; }
   .sidebar-brand, .sidebar-user-info, .nav-item span:not(.nav-icon) { display: none; }
   .search-bar { display: none; }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .task-table-main .task-row {
+    grid-template-columns: 0 minmax(140px, 1fr) 90px 100px 110px 50px 95px 90px;
+    min-width: 760px; gap: 10px; padding: 10px 12px;
+  }
+  .task-table-main .task-row > :nth-child(2) { margin-block: -10px; padding-block: 10px; }
 }
 </style>
 
