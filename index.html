@@ -492,6 +492,17 @@ html { height: 100%; }
 .filter-chip:hover { border-color: var(--accent); color: var(--accent); }
 .filter-chip.active { border-color: var(--accent); background: var(--accent-l); color: var(--accent); }
 .filter-chip-archive { color: var(--fg3); }
+.subtask-badge { font-size: 11px; font-weight: 600; color: var(--fg2); background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.subtask-badge.all-done { color: var(--ok); background: var(--okb); border-color: var(--ok); }
+.subtask-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.subtask-list:empty { display: none; }
+.subtask-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; }
+.subtask-item input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; flex-shrink: 0; accent-color: var(--ok); }
+.subtask-title { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.subtask-del { background: none; border: none; color: var(--fg3); cursor: pointer; font-size: 13px; padding: 2px 6px; border-radius: 6px; }
+.subtask-del:hover { color: var(--danger); background: var(--surface); }
+.subtask-add { display: flex; gap: 8px; align-items: center; }
+.subtask-add .form-input { flex: 1; }
 .filter-chip-archive.active { border-color: #6b7280; background: #f3f4f6; color: #374151; }
 
 /* ── FULL TASK TABLE ── */
@@ -937,6 +948,7 @@ const S = {
   user: null, profile: null,
   profiles: [],
   tasks: [], meetings: [],
+  subtasks: [], pendingSubtasks: [],
   notifications: [],
   recurrences: [],
   taskFilter: 'all',
@@ -1154,8 +1166,22 @@ async function loadTasks(){
   const isAdmin = S.profile?.role === 'admin';
   let q = db.from('tasks').select('*').order('urgency_level', {ascending:false}).order('due_date', {ascending:true, nullsFirst:false});
   if (!isAdmin) q = q.or(`assigned_to.eq.${S.user.id},created_by.eq.${S.user.id}`);
-  const { data } = await q;
+  const [{ data }, { data:subs }] = await Promise.all([
+    q,
+    db.from('subtasks').select('*').order('position').order('created_at')
+  ]);
   S.tasks = data || [];
+  S.subtasks = subs || [];
+}
+
+function subtasksOf(taskId){ return S.subtasks.filter(s=>s.task_id===taskId); }
+
+function subtaskBadge(taskId){
+  const subs = subtasksOf(taskId);
+  if(!subs.length) return '';
+  const done = subs.filter(s=>s.done).length;
+  const all = done===subs.length;
+  return `<span class="subtask-badge ${all?'all-done':''}" title="תתי משימות">☑ ${done}/${subs.length}</span>`;
 }
 
 async function loadMeetings(){
@@ -1359,6 +1385,7 @@ function renderHome(){
                 <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
                 <div class="task-meta">
                   ${typeLabel(t.task_type)}
+                  ${subtaskBadge(t.id)}
                   ${t.due_date?`<span>📅 ${t.due_date}</span>`:''}
                   ${t.due_time?`<span>🕐 ${t.due_time.slice(0,5)}</span>`:''}
                   ${t.escalation_count>0?`<span style="color:var(--u4);font-size:10px">↑${t.escalation_count}</span>`:''}
@@ -1451,6 +1478,7 @@ function renderTasks(){
             <div class="task-title ${t.status==='done'?'done-text':''}">${escHtml(t.title)}</div>
             <div class="task-meta">
               ${typeLabel(t.task_type)}
+              ${subtaskBadge(t.id)}
               ${t.escalation_count>0?`<span style="color:var(--u4);font-size:10px">↑${t.escalation_count}</span>`:''}
             </div>
           </div>
@@ -1869,6 +1897,7 @@ async function changeUrgency(id, current, delta){
 // ── TASK MODAL ──
 function openTaskModal(id){
   S.editingTaskId = id||null;
+  S.pendingSubtasks = [];
   const t = id ? S.tasks.find(x=>x.id===id) : null;
   S.selectedUrgency = t?.urgency_level||1;
   S.selectedTaskType = t?.task_type||'regular';
@@ -1887,6 +1916,15 @@ function openTaskModal(id){
     <div class="form-group">
       <label class="form-label">תיאור (אופציונלי)</label>
       <textarea id="t-desc" class="form-input" rows="3" style="resize:vertical">${escHtml(t?.description||'')}</textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">תתי משימות <span id="subtask-count" style="color:var(--fg3);font-weight:400"></span></label>
+      <div id="subtask-list" class="subtask-list"></div>
+      <div class="subtask-add">
+        <input type="text" id="subtask-input" class="form-input" placeholder="הוסף תת משימה ולחץ Enter..."
+          onkeydown="if(event.key==='Enter'){event.preventDefault();addSubtask();}">
+        <button type="button" class="btn btn-outline btn-sm" onclick="addSubtask()">+ הוסף</button>
+      </div>
     </div>
     <div class="form-group">
       <label class="form-label">רמת דחיפות</label>
@@ -1937,7 +1975,82 @@ function openTaskModal(id){
     <button class="btn btn-outline btn-sm" onclick="closeModal()">ביטול</button>
   `;
 
+  renderSubtaskList();
   $('modal-backdrop').hidden = false;
+}
+
+// ── SUBTASKS ──
+function currentSubtasks(){
+  return S.editingTaskId ? subtasksOf(S.editingTaskId) : S.pendingSubtasks;
+}
+
+function renderSubtaskList(){
+  const list = $('subtask-list');
+  if(!list) return;
+  const subs = currentSubtasks();
+  const done = subs.filter(s=>s.done).length;
+  $('subtask-count').textContent = subs.length ? `(${done}/${subs.length})` : '';
+  list.innerHTML = subs.map(s=>`
+    <div class="subtask-item">
+      <input type="checkbox" ${s.done?'checked':''} onchange="toggleSubtask('${s.id}', this.checked)">
+      <span class="subtask-title ${s.done?'done-text':''}">${escHtml(s.title)}</span>
+      <button type="button" class="subtask-del" onclick="deleteSubtask('${s.id}')" title="מחק תת משימה">✕</button>
+    </div>`).join('');
+}
+
+function refreshAfterSubtaskChange(){
+  renderSubtaskList();
+  if(S.editingTaskId) refreshCurrentPage();
+}
+
+async function addSubtask(){
+  const input = $('subtask-input');
+  const title = (input?.value||'').trim();
+  if(!title) return;
+  const subs = currentSubtasks();
+  const position = subs.length ? Math.max(...subs.map(s=>s.position||0)) + 1 : 0;
+  if(!S.editingTaskId){
+    S.pendingSubtasks.push({ id:'tmp-'+Date.now(), title, done:false, position });
+    input.value = '';
+    renderSubtaskList();
+    return;
+  }
+  try {
+    const { data:row, error } = await withTimeout(db.from('subtasks').insert({ task_id:S.editingTaskId, title, position }).select().single());
+    if(error){ showToast('❌ שגיאה בהוספת תת משימה: ' + error.message); return; }
+    S.subtasks.push(row);
+    input.value = '';
+    refreshAfterSubtaskChange();
+  } catch(e){ showToast('❌ ' + e.message); }
+  input?.focus();
+}
+
+async function toggleSubtask(id, done){
+  if(!S.editingTaskId){
+    const s = S.pendingSubtasks.find(x=>x.id===id); if(s) s.done = done;
+    renderSubtaskList();
+    return;
+  }
+  try {
+    const { data:rows, error } = await withTimeout(db.from('subtasks').update({ done }).eq('id', id).select('id'));
+    if(error || !rows?.length){ showToast('❌ השינוי לא נשמר' + (error ? ': ' + error.message : '')); renderSubtaskList(); return; }
+    const s = S.subtasks.find(x=>x.id===id); if(s) s.done = done;
+    refreshAfterSubtaskChange();
+  } catch(e){ showToast('❌ ' + e.message); renderSubtaskList(); }
+}
+
+async function deleteSubtask(id){
+  if(!S.editingTaskId){
+    S.pendingSubtasks = S.pendingSubtasks.filter(x=>x.id!==id);
+    renderSubtaskList();
+    return;
+  }
+  try {
+    const { data:rows, error } = await withTimeout(db.from('subtasks').delete().eq('id', id).select('id'));
+    if(error || !rows?.length){ showToast('❌ תת המשימה לא נמחקה' + (error ? ': ' + error.message : '')); return; }
+    S.subtasks = S.subtasks.filter(x=>x.id!==id);
+    refreshAfterSubtaskChange();
+  } catch(e){ showToast('❌ ' + e.message); }
 }
 
 function pickUrgency(l){
@@ -1961,6 +2074,7 @@ async function saveTask(){
   try {
     const title = ($('t-title')?.value||'').trim();
     if(!title){ showToast('יש להזין כותרת'); return; }
+    if(($('subtask-input')?.value||'').trim()) await addSubtask();
     const typeEl = $('t-type');
     const data = {
       title, description: ($('t-desc')?.value||'').trim()||null,
@@ -1982,6 +2096,12 @@ async function saveTask(){
       data.last_escalated_at = new Date().toISOString();
       const { data:newTask, error } = await withTimeout(db.from('tasks').insert(data).select().single());
       if(error){ showToast('❌ שגיאה ביצירת משימה: ' + error.message); return; }
+      let subErr = null;
+      if(S.pendingSubtasks.length){
+        const rows = S.pendingSubtasks.map(s=>({ task_id:newTask.id, title:s.title, done:s.done, position:s.position }));
+        ({ error:subErr } = await withTimeout(db.from('subtasks').insert(rows)));
+        S.pendingSubtasks = [];
+      }
       if(newTask && data.assigned_to && data.assigned_to !== S.user.id){
         db.from('notifications').insert({
           user_id: data.assigned_to, type:'task_assigned',
@@ -1989,7 +2109,7 @@ async function saveTask(){
           ref_id: newTask.id
         }).then(()=>{}, ()=>{});
       }
-      showToast('✅ משימה נוצרה');
+      showToast(subErr ? '⚠️ המשימה נוצרה, אבל תתי המשימות לא נשמרו: ' + subErr.message : '✅ משימה נוצרה');
     }
     closeModal();
     await loadTasks();
